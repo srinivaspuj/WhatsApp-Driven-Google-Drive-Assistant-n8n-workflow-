@@ -1,0 +1,340 @@
+{
+  "name": "WhatsApp Cloud API Google Drive Assistant - Complete",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-drive-assistant"
+      },
+      "id": "1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "responseMode": "onReceived",
+        "responseCode": 200
+      },
+      "id": "2",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [350, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Enhanced command parsing with path support\nconst webhook = $json;\nconst message = webhook.entry?.[0]?.changes?.[0]?.value?.messages?.[0];\n\nif (!message) {\n  return [{ skip: true }];\n}\n\nconst body = message.text?.body || '';\nconst from = message.from || '';\nconst parts = body.trim().split(' ');\nconst command = parts[0].toUpperCase();\n\n// Enhanced path parsing\nlet folderPath = '';\nlet fileName = '';\nlet targetPath = '';\n\nif (command === 'LIST' || command === 'SUMMARY') {\n  folderPath = parts[1] ? parts[1].replace('/', '') : '';\n} else if (command === 'DELETE') {\n  const fullPath = parts[1] || '';\n  const pathParts = fullPath.split('/');\n  folderPath = pathParts.length > 1 ? pathParts[0] : '';\n  fileName = pathParts[pathParts.length - 1];\n} else if (command === 'MOVE') {\n  const sourcePath = parts[1] || '';\n  const sourcePathParts = sourcePath.split('/');\n  folderPath = sourcePathParts.length > 1 ? sourcePathParts[0] : '';\n  fileName = sourcePathParts[sourcePathParts.length - 1];\n  targetPath = parts[2] ? parts[2].replace('/', '') : '';\n} else if (command === 'CONFIRM') {\n  const fullPath = parts.slice(1).join(' ');\n  const pathParts = fullPath.split('/');\n  fileName = pathParts[pathParts.length - 1];\n}\n\nconsole.log('Command:', command, 'Folder:', folderPath, 'File:', fileName, 'Target:', targetPath);\n\nreturn [{\n  command: command,\n  folderPath: folderPath,\n  fileName: fileName,\n  targetPath: targetPath,\n  from: from,\n  message: body\n}];"
+      },
+      "id": "3",
+      "name": "Parse Command with Paths",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{$json.command}}",
+        "rules": {
+          "rules": [
+            {
+              "value2": "LIST",
+              "operation": "equal",
+              "output": 0
+            },
+            {
+              "value2": "DELETE",
+              "operation": "equal", 
+              "output": 1
+            },
+            {
+              "value2": "MOVE",
+              "operation": "equal",
+              "output": 2
+            },
+            {
+              "value2": "SUMMARY",
+              "operation": "equal",
+              "output": 3
+            },
+            {
+              "value2": "CONFIRM",
+              "operation": "equal",
+              "output": 1
+            }
+          ]
+        },
+        "fallbackOutput": 0
+      },
+      "id": "4",
+      "name": "Command Router",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "filters": {
+          "q": "{{$json.folderPath ? `parents in '${$json.folderPath}' and` : ''}} name contains '{{$json.folderPath || \"\"}}'"
+        }
+      },
+      "id": "5",
+      "name": "List Files in Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [900, 100],
+      "credentials": { "googleDriveOAuth2Api": "Google Drive OAuth" }
+    },
+    {
+      "parameters": {
+        "functionCode": "const files = $json.files || [];\nconst fileList = files.map(f => `• ${f.name} (${f.mimeType})`).join('\\n');\nconst folderInfo = $json.folderPath ? `📁 Folder: /${$json.folderPath}\\n\\n` : '';\nreturn [{ \n  from: $json.from,\n  command: 'LIST',\n  folderPath: $json.folderPath,\n  result: folderInfo + (fileList || 'No files found')\n}];"
+      },
+      "id": "6",
+      "name": "Format List with Path",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1100, 100]
+    },
+    {
+      "parameters": {
+        "functionCode": "const filePath = $json.folderPath ? `/${$json.folderPath}/${$json.fileName}` : $json.fileName;\nreturn [{ \n  from: $json.from,\n  command: 'DELETE_REQUEST',\n  fileName: $json.fileName,\n  folderPath: $json.folderPath,\n  result: `⚠️ Confirm deletion: CONFIRM ${filePath}`\n}];"
+      },
+      "id": "7",
+      "name": "Request Delete Confirmation",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [900, 200]
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "filters": {
+          "q": "name = '{{$json.fileName}}'"
+        }
+      },
+      "id": "8",
+      "name": "Find Source File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [900, 300],
+      "credentials": { "googleDriveOAuth2Api": "Google Drive OAuth" }
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "filters": {
+          "q": "name = '{{$json.targetPath}}' and mimeType = 'application/vnd.google-apps.folder'"
+        }
+      },
+      "id": "9",
+      "name": "Find Target Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [1100, 300],
+      "credentials": { "googleDriveOAuth2Api": "Google Drive OAuth" }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "fileId": "={{$json.files[0].id}}",
+        "updateFields": {
+          "parents": ["={{$json.targetFolderId}}"]
+        }
+      },
+      "id": "10",
+      "name": "Move File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [1300, 300],
+      "credentials": { "googleDriveOAuth2Api": "Google Drive OAuth" }
+    },
+    {
+      "parameters": {
+        "functionCode": "return [{ \n  from: $json.from,\n  command: 'MOVE',\n  fileName: $json.fileName,\n  targetPath: $json.targetPath,\n  result: `✅ Moved ${$json.fileName} to /${$json.targetPath}`\n}];"
+      },
+      "id": "11",
+      "name": "Move Success",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1500, 300]
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "filters": {
+          "q": "{{$json.folderPath ? `parents in '${$json.folderPath}' and` : ''}} name contains '{{$json.folderPath || \"\"}}'"
+        }
+      },
+      "id": "12",
+      "name": "List Files for Summary",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [900, 400],
+      "credentials": { "googleDriveOAuth2Api": "Google Drive OAuth" }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": "={{$json.id}}"
+      },
+      "id": "13",
+      "name": "Download File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [1100, 400],
+      "credentials": { "googleDriveOAuth2Api": "Google Drive OAuth" }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4o",
+        "messages": {
+          "messageValues": [
+            {
+              "role": "system",
+              "content": "You are a document summarizer. Provide concise bullet-point summaries."
+            },
+            {
+              "role": "user",
+              "content": "Summarize this document in bullet points (max 5 points):\\n\\n{{$binary.data.toString('utf8').substring(0, 4000)}}"
+            }
+          ]
+        },
+        "options": {
+          "max_tokens": 300,
+          "temperature": 0.3
+        }
+      },
+      "id": "14",
+      "name": "Generate AI Summary",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1300, 400],
+      "credentials": { "openAiApi": "OpenAI API Key" }
+    },
+    {
+      "parameters": {
+        "functionCode": "const fileName = $json.name || 'Document';\nconst summary = $json.choices?.[0]?.message?.content || 'Could not generate summary';\nconst folderInfo = $json.folderPath ? `📁 /${$json.folderPath}/` : '';\n\nreturn [{ \n  from: $json.from,\n  command: 'SUMMARY',\n  folderPath: $json.folderPath,\n  result: `📄 ${folderInfo}${fileName}\\n\\n${summary}`\n}];"
+      },
+      "id": "15",
+      "name": "Format AI Summary",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1500, 400]
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "filters": {
+          "q": "name = '{{$json.fileName}}'"
+        }
+      },
+      "id": "16",
+      "name": "Find File to Delete",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [1100, 200],
+      "credentials": { "googleDriveOAuth2Api": "Google Drive OAuth" }
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "fileId": "={{$json.files[0].id}}"
+      },
+      "id": "17",
+      "name": "Delete File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [1300, 200],
+      "credentials": { "googleDriveOAuth2Api": "Google Drive OAuth" }
+    },
+    {
+      "parameters": {
+        "functionCode": "return [{ \n  from: $json.from,\n  command: 'DELETE',\n  fileName: $json.fileName,\n  result: `🗑️ Deleted ${$json.fileName}`\n}];"
+      },
+      "id": "18",
+      "name": "Delete Success",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1500, 200]
+    },
+    {
+      "parameters": {
+        "functionCode": "return [{ \n  from: $json.from,\n  command: 'UNKNOWN',\n  result: '❌ Unknown command. Use:\\n• LIST /FolderName\\n• DELETE /Folder/file.pdf\\n• MOVE /Folder/file.pdf /Target\\n• SUMMARY /FolderName\\n• CONFIRM /Folder/file.pdf'\n}];"
+      },
+      "id": "19",
+      "name": "Unknown Command",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [900, 500]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetId": "1DRvAmQYX8W7a-yPcD5Y9UkUcm-oC5OnioUYAYXdHUns",
+        "range": "A:E",
+        "values": [
+          ["={{$json.from}}", "={{$json.command || 'UNKNOWN'}}", "={{$json.fileName || ''}}", "={{$json.folderPath || ''}}", "={{new Date().toISOString()}}"]
+        ]
+      },
+      "id": "20",
+      "name": "Log to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [1700, 350],
+      "credentials": { "googleSheetsOAuth2Api": "Google Sheets OAuth" }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v17.0/{{$env.WHATSAPP_PHONE_NUMBER_ID}}/messages",
+        "authentication": "none",
+        "sendBody": true,
+        "options": {
+          "headers": {
+            "Authorization": "Bearer {{$env.WHATSAPP_ACCESS_TOKEN}}",
+            "Content-Type": "application/json"
+          }
+        },
+        "bodyParametersJson": "{\n  \"messaging_product\": \"whatsapp\",\n  \"to\": \"{{$json.from}}\",\n  \"type\": \"text\",\n  \"text\": {\n    \"body\": \"{{$json.result}}\"\n  }\n}"
+      },
+      "id": "21",
+      "name": "Send WhatsApp Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [1900, 350]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Respond 200", "type": "main", "index": 0 }]] },
+    "Respond 200": { "main": [[{ "node": "Parse Command with Paths", "type": "main", "index": 0 }]] },
+    "Parse Command with Paths": { "main": [[{ "node": "Command Router", "type": "main", "index": 0 }]] },
+    "Command Router": { 
+      "main": [
+        [{ "node": "List Files in Folder", "type": "main", "index": 0 }, { "node": "Unknown Command", "type": "main", "index": 0 }],
+        [{ "node": "Request Delete Confirmation", "type": "main", "index": 0 }, { "node": "Find File to Delete", "type": "main", "index": 0 }],
+        [{ "node": "Find Source File", "type": "main", "index": 0 }],
+        [{ "node": "List Files for Summary", "type": "main", "index": 0 }]
+      ]
+    },
+    "List Files in Folder": { "main": [[{ "node": "Format List with Path", "type": "main", "index": 0 }]] },
+    "Format List with Path": { "main": [[{ "node": "Log to Google Sheets", "type": "main", "index": 0 }]] },
+    "Request Delete Confirmation": { "main": [[{ "node": "Log to Google Sheets", "type": "main", "index": 0 }]] },
+    "Find Source File": { "main": [[{ "node": "Find Target Folder", "type": "main", "index": 0 }]] },
+    "Find Target Folder": { "main": [[{ "node": "Move File", "type": "main", "index": 0 }]] },
+    "Move File": { "main": [[{ "node": "Move Success", "type": "main", "index": 0 }]] },
+    "Move Success": { "main": [[{ "node": "Log to Google Sheets", "type": "main", "index": 0 }]] },
+    "List Files for Summary": { "main": [[{ "node": "Download File", "type": "main", "index": 0 }]] },
+    "Download File": { "main": [[{ "node": "Generate AI Summary", "type": "main", "index": 0 }]] },
+    "Generate AI Summary": { "main": [[{ "node": "Format AI Summary", "type": "main", "index": 0 }]] },
+    "Format AI Summary": { "main": [[{ "node": "Log to Google Sheets", "type": "main", "index": 0 }]] },
+    "Find File to Delete": { "main": [[{ "node": "Delete File", "type": "main", "index": 0 }]] },
+    "Delete File": { "main": [[{ "node": "Delete Success", "type": "main", "index": 0 }]] },
+    "Delete Success": { "main": [[{ "node": "Log to Google Sheets", "type": "main", "index": 0 }]] },
+    "Unknown Command": { "main": [[{ "node": "Log to Google Sheets", "type": "main", "index": 0 }]] },
+    "Log to Google Sheets": { "main": [[{ "node": "Send WhatsApp Reply", "type": "main", "index": 0 }]] }
+  }
+}
